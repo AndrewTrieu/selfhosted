@@ -37,6 +37,7 @@ My personal homelab: a Docker Compose stack fronted by Caddy as a secure reverse
 | **Filebrowser**    | Web file manager                                 | `https://cloud.example.com`     | `apps.yml`    |
 | **Forgejo**        | Git service (SSH via Cloudflare Tunnel)          | `https://git.example.com`       | `apps.yml`    |
 | **AirTrail**       | Flight tracking                                  | `https://flights.example.com`   | `apps.yml`    |
+| **SilverBullet**   | Markdown notes & wiki                            | `https://notes.example.com`     | `apps.yml`    |
 | **3x-ui**          | Xray / V2Ray panel                               | `https://xui.example.com/admin` | `admin.yml`   |
 | **Portainer**      | Docker management                                | `https://<SERVER_IP>:9443`      | `admin.yml`   |
 | **Dozzle**         | Live container logs                              | `http://<SERVER_IP>:9999`       | `admin.yml`   |
@@ -88,6 +89,7 @@ flowchart LR
     Caddy --> TwoFAuth["2FAuth"]
     Caddy --> Filebrowser
     Caddy --> AirTrail
+    Caddy --> SilverBullet
     Caddy --> ForgejoUI["Forgejo UI"]
     Caddy --> AdGuardUI["AdGuard UI"]
     Caddy --> XUIAdmin["3X-UI Admin Panel"]
@@ -111,6 +113,7 @@ flowchart LR
         Vaultwarden
         TwoFAuth
         AirTrail
+        SilverBullet
         Filebrowser
         Unbound
         Cloudflared
@@ -150,7 +153,7 @@ Each kind of traffic enters differently, depending on what the protocol allows:
 
 | Domain                                                            | Cloudflare            | Protocol           | Why                                                                     |
 | ----------------------------------------------------------------- | --------------------- | ------------------ | ----------------------------------------------------------------------- |
-| `example.com`, `vault`, `2fa`, `cloud`, `git`, `dns`, `flights`, `home` | ✅ Proxied (orange) | HTTPS              | Web UIs get Cloudflare's CDN, TLS and DDoS protection                   |
+| `example.com`, `vault`, `2fa`, `cloud`, `git`, `dns`, `flights`, `home`, `notes` | ✅ Proxied (orange) | HTTPS              | Web UIs get Cloudflare's CDN, TLS and DDoS protection                   |
 | `xui`                                                             | ✅ Proxied (orange)   | HTTPS / WebSocket  | 3x-ui panel (`/admin`) and the VLESS WebSocket fallback (`/ws`)         |
 | `wg`                                                              | ❌ DNS-only (grey)    | UDP 51820          | WireGuard can't be proxied                                              |
 | `reality`                                                         | ❌ DNS-only (grey)    | Raw TCP 8443       | VLESS Reality needs a direct connection                                 |
@@ -185,7 +188,7 @@ The WG-Easy management UI is **not** exposed to the internet (the Caddyfile has 
     ├── stacks
     │   ├── edge.yml             # caddy, crowdsec, cloudflared
     │   ├── dns-vpn.yml          # adguard, unbound, unbound-redis, wg-easy
-    │   ├── apps.yml             # vaultwarden, 2fauth, filebrowser, forgejo, airtrail
+    │   ├── apps.yml             # vaultwarden, 2fauth, filebrowser, forgejo, airtrail, silverbullet
     │   ├── admin.yml            # portainer, dozzle, 3x-ui
     │   ├── home.yml             # homeassistant, matter-hub
     │   ├── auth.yml             # authentik (profile: auth)

@@ -68,6 +68,11 @@
     reverse_proxy airtrail:3000
 }
 
+{env.NOTES_DOMAIN} {
+    import common_config
+    reverse_proxy silverbullet:3000
+}
+
 {env.HA_DOMAIN} {
     import common_config
     reverse_proxy host.docker.internal:8123

@@ -18,7 +18,7 @@ variable "domain" {
 variable "proxied_names" {
   description = "Subdomains that are proxied (orange cloud). \"@\" is the apex."
   type        = list(string)
-  default     = ["@", "vault", "2fa", "cloud", "git", "xui", "dns", "flights", "home"]
+  default     = ["@", "vault", "2fa", "cloud", "git", "xui", "dns", "flights", "home", "notes"]
 }
 
 variable "dns_only_names" {

@@ -128,3 +128,13 @@ services:
     networks:
       - proxy
 
+  silverbullet:
+    image: ghcr.io/silverbulletmd/silverbullet:latest
+    container_name: silverbullet
+    restart: always
+    environment:
+      SB_USER: ${SILVERBULLET_USER}
+    volumes:
+      - /tank/services/Silverbullet:/data
+    networks:
+      - proxy
