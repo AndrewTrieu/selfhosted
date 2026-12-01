@@ -1,5 +1,4 @@
 ---
-zfs_pool_name: tank
 zfs_packages:
   - zfsutils-linux
   - zfs-auto-snapshot
@@ -32,12 +31,12 @@ zfs_stack_datasets:
   auth:
     - authentik
     - authentik/postgres
-    - authentik/redis
     - authentik/media
     - authentik/custom-templates
     - authentik/certs
   ci:
     - forgejo/runner
+  home: []
   monitoring:
     - uptimekuma
     - netdata
@@ -53,7 +52,7 @@ zfs_recordsize_16k:
 zfs_stack_recordsize_16k:
   auth:
     - authentik/postgres
-    - authentik/redis
   ci: []
+  home: []
   monitoring: []
   matter: []

@@ -2,6 +2,7 @@
 # Lint and syntax checks for the repo's tooling. Runs on push and pull request.
 # Not active until the Forgejo runner (stacks/ci.yml) is deployed.
 # runs-on: "docker" is an assumed label. Confirm it against the runner's labels when enabling it.
+# Actions are pinned to commit SHAs (tag in the comment). Bump both together.
 name: ci
 
 on:
@@ -16,10 +17,10 @@ jobs:
     runs-on: docker
     steps:
       - name: Check out the repo
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: "3.12"
 
@@ -43,10 +44,10 @@ jobs:
     runs-on: docker
     steps:
       - name: Check out the repo
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Set up Terraform
-        uses: hashicorp/setup-terraform@v3
+        uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
         with:
           terraform_version: "1.9.8"
 
@@ -58,3 +59,82 @@ jobs:
         run: |
           terraform -chdir=terraform init -backend=false -input=false
           terraform -chdir=terraform validate
+
+  # Compose, the DDNS script and the Caddyfile. Needs no Docker daemon: Compose only renders
+  # the config, and Caddy is built from source with the Dockerfile's pinned plugins.
+  homelab:
+    runs-on: docker
+    env:
+      COMPOSE_VERSION: "5.8.0"
+      SHELLCHECK_VERSION: "0.11.0"
+      XCADDY_VERSION: "0.4.7"
+    steps:
+      - name: Check out the repo
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Install pinned Compose and ShellCheck
+        run: |
+          mkdir -p "$HOME/bin"
+          curl -fsSL -o "$HOME/bin/docker-compose" \
+            "https://github.com/docker/compose/releases/download/v${COMPOSE_VERSION}/docker-compose-linux-x86_64"
+          chmod +x "$HOME/bin/docker-compose"
+          curl -fsSL "https://github.com/koalaman/shellcheck/releases/download/v${SHELLCHECK_VERSION}/shellcheck-v${SHELLCHECK_VERSION}.linux.x86_64.tar.xz" \
+            | tar -xJ -C "$HOME/bin" --strip-components=1 "shellcheck-v${SHELLCHECK_VERSION}/shellcheck"
+          echo "$HOME/bin" >> "$GITHUB_PATH"
+
+      - name: Validate Compose (core stacks, then every profile)
+        working-directory: homelab
+        run: |
+          cp .env.example .env
+          docker-compose config -q
+          COMPOSE_PROFILES=auth,ci,home,matter,monitoring docker-compose config -q
+
+      - name: ShellCheck the DDNS script
+        run: shellcheck homelab/cloudflare/cloudflare_ddns.sh
+
+      # {env.X} in a site address is filled in per request, so per-site access logs never
+      # match and CrowdSec gets no logs. caddy validate accepts it, so check for it here.
+      - name: Site addresses use {$X}, not {env.X}
+        run: |
+          if grep -nE '^#? ?\{env\.' homelab/Caddyfile; then
+            echo "::error::Use {\$X_DOMAIN} for site addresses (see CLAUDE.md, Caddyfile conventions)."
+            exit 1
+          fi
+
+      # Same Go as the caddy:<CADDY_VERSION>-builder image. Bump it with CADDY_VERSION.
+      - name: Set up Go
+        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version: "1.27.4"
+          cache: false
+
+      - name: Build Caddy with the Dockerfile's plugins
+        working-directory: homelab/services/caddy
+        run: |
+          go install "github.com/caddyserver/xcaddy/cmd/xcaddy@v${XCADDY_VERSION}"
+          version="$(sed -n 's/^ARG CADDY_VERSION=//p' Dockerfile)"
+          mapfile -t plugins < <(grep -oE -- '--with [^ ]+' Dockerfile | cut -d' ' -f2)
+          args=()
+          for p in "${plugins[@]}"; do args+=(--with "$p"); done
+          "$(go env GOPATH)/bin/xcaddy" build "v${version}" "${args[@]}" --output "$HOME/bin/caddy"
+          caddy list-modules --versions | grep -E 'crowdsec|appsec|cloudflare'
+
+      # Dummy values. The token only has to look like a Cloudflare token.
+      - name: Validate the Caddyfile
+        env:
+          VAULT_DOMAIN: vault.example.com
+          TWOFAUTH_DOMAIN: 2fa.example.com
+          STORAGE_DOMAIN: cloud.example.com
+          GIT_DOMAIN: git.example.com
+          DNS_DOMAIN: dns.example.com
+          AIRTRAIL_DOMAIN: flights.example.com
+          NOTES_DOMAIN: notes.example.com
+          HA_DOMAIN: home.example.com
+          XUI_DOMAIN: xui.example.com
+          ROOT_DOMAIN: example.com
+          ROOT_REDIRECT_URL: https://example.com/
+          EMAIL: mail@example.com
+          LOG_FILE: /tmp/access.log
+          CROWDSEC_API_KEY: dummy
+          CF_API_TOKEN: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        run: caddy validate --config homelab/Caddyfile --adapter caddyfile

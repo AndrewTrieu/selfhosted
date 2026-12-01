@@ -32,18 +32,28 @@ TTL=600
 CF_API="https://api.cloudflare.com/client/v4"
 
 # =================
+# Cloudflare API call. The token goes to curl on stdin, not on its command
+# line, so it never shows up in `ps`.
+# =================
+cf() {
+  printf 'header = "Authorization: Bearer %s"\n' "$CF_API_TOKEN" |
+    curl -fsS --max-time 20 --config - -H "Content-Type: application/json" "$@"
+}
+
+# =================
 # Resolve public IP
 # =================
-IP="$(curl -fs https://api.ipify.org)"
+IP="$(curl -fsS --max-time 10 https://api.ipify.org)"
+if ! [[ "$IP" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]]; then
+  echo "ERROR: ipify did not return an IPv4 address: ${IP:0:80}"
+  exit 1
+fi
 echo "INFO: Current IP: $IP"
 
 # =================
 # Resolve Zone ID
 # =================
-ZONE_ID="$(curl -fs \
-  -H "Authorization: Bearer $CF_API_TOKEN" \
-  "$CF_API/zones?name=$DOMAIN" \
-  | jq -r '.result[0].id')"
+ZONE_ID="$(cf "$CF_API/zones?name=$DOMAIN" | jq -r '.result[0].id')"
 
 if [[ -z "$ZONE_ID" || "$ZONE_ID" == "null" ]]; then
   echo "ERROR: Failed to resolve Zone ID"
@@ -53,12 +63,13 @@ fi
 echo "SUCCESS: Zone ID resolved"
 
 # =================
-# Function to create/update record
+# Create a record, or update it only when its IP or proxy setting is wrong.
+# Returns non-zero on failure, so the caller can carry on with the rest.
 # =================
 update_record() {
   local SUB="$1"
   local PROXIED="$2"
-  local NAME
+  local NAME RECORD FIELDS RECORD_ID CONTENT CUR_PROXIED
 
   if [[ "$SUB" == "@" ]]; then
     NAME="$DOMAIN"
@@ -66,53 +77,45 @@ update_record() {
     NAME="$SUB.$DOMAIN"
   fi
 
-  echo "INFO: Updating $NAME (proxied=$PROXIED)"
+  # set -e is off inside a function called with ||, so every step checks itself.
+  # A failed lookup must stop here: an empty RECORD_ID would create a duplicate.
+  RECORD="$(cf "$CF_API/zones/$ZONE_ID/dns_records?type=A&name=$NAME")" || return 1
+  # "-" marks a missing field: read collapses empty ones, which would shift the values.
+  # proxied is tested against null, not with //, because // also replaces false.
+  FIELDS="$(jq -er 'if .success == true then .result | (.[0] // {}) | [(.id // "-"), (.content // "-"), (if .proxied == null then "-" else (.proxied | tostring) end)] | join(" ") else error("API error") end' <<<"$RECORD")" || return 1
+  read -r RECORD_ID CONTENT CUR_PROXIED <<<"$FIELDS"
 
-  RECORD_ID="$(curl -fs \
-    -H "Authorization: Bearer $CF_API_TOKEN" \
-    "$CF_API/zones/$ZONE_ID/dns_records?type=A&name=$NAME" \
-    | jq -r '.result[0].id')"
-
-  if [[ -z "$RECORD_ID" || "$RECORD_ID" == "null" ]]; then
-    # Create
-    curl -fs -X POST "$CF_API/zones/$ZONE_ID/dns_records" \
-      -H "Authorization: Bearer $CF_API_TOKEN" \
-      -H "Content-Type: application/json" \
-      -d "{
-        \"type\": \"A\",
-        \"name\": \"$NAME\",
-        \"content\": \"$IP\",
-        \"ttl\": $TTL,
-        \"proxied\": $PROXIED
-      }" >/dev/null
+  if [[ "$RECORD_ID" == "-" ]]; then
+    echo "INFO: Creating $NAME (proxied=$PROXIED)"
+    cf -X POST "$CF_API/zones/$ZONE_ID/dns_records" \
+      -d "{\"type\":\"A\",\"name\":\"$NAME\",\"content\":\"$IP\",\"ttl\":$TTL,\"proxied\":$PROXIED}" \
+      >/dev/null || return 1
+  elif [[ "$CONTENT" != "$IP" || "$CUR_PROXIED" != "$PROXIED" ]]; then
+    echo "INFO: Updating $NAME ($CONTENT -> $IP, proxied=$PROXIED)"
+    # PATCH changes only these fields and keeps the record's comment and tags.
+    cf -X PATCH "$CF_API/zones/$ZONE_ID/dns_records/$RECORD_ID" \
+      -d "{\"content\":\"$IP\",\"ttl\":$TTL,\"proxied\":$PROXIED}" \
+      >/dev/null || return 1
   else
-    # Update
-    curl -fs -X PUT "$CF_API/zones/$ZONE_ID/dns_records/$RECORD_ID" \
-      -H "Authorization: Bearer $CF_API_TOKEN" \
-      -H "Content-Type: application/json" \
-      -d "{
-        \"type\": \"A\",
-        \"name\": \"$NAME\",
-        \"content\": \"$IP\",
-        \"ttl\": $TTL,
-        \"proxied\": $PROXIED
-      }" >/dev/null
+    echo "INFO: $NAME is up to date"
   fi
 }
 
 # =================
-# Update PROXIED = true records
+# Update every record; one failure doesn't stop the others.
 # =================
+FAILED=()
 for SUB in "${PROXIED_ON[@]}"; do
-  update_record "$SUB" true
+  update_record "$SUB" true || FAILED+=("$SUB")
+done
+for SUB in "${PROXIED_OFF[@]}"; do
+  update_record "$SUB" false || FAILED+=("$SUB")
 done
 
-# =================
-# Update PROXIED = false records
-# =================
-for SUB in "${PROXIED_OFF[@]}"; do
-  update_record "$SUB" false
-done
+if ((${#FAILED[@]})); then
+  echo "ERROR: Failed to update: ${FAILED[*]}"
+  exit 1
+fi
 
 echo "SUCCESS: DNS update complete"
 exit 0

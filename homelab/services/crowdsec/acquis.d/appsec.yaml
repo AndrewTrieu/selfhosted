@@ -1,0 +1,10 @@
+# AppSec (WAF) component. Caddy's appsec handler sends each request here
+# (appsec_url http://crowdsec:7422 in the Caddyfile). Reached on the proxy
+# network only; the port is not published.
+source: appsec
+name: caddy-appsec
+listen_addr: 0.0.0.0:7422
+appsec_configs:
+  - crowdsecurity/appsec-default
+labels:
+  type: appsec

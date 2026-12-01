@@ -1,9 +1,17 @@
+# Site addresses, the log path and the ACME email use {$VAR}, which Caddy fills in when it
+# loads the config. {env.VAR} is filled in per request, which breaks per-site access
+# logging (no request matches a "{env.X}" host) and so starves CrowdSec of logs.
+# Secrets stay {env.VAR} so they are not written into the loaded JSON config.
 {
+	email {$EMAIL}
+
 	order crowdsec first
+	order appsec after crowdsec
 
 	crowdsec {
 		api_url http://crowdsec:8080
 		api_key {env.CROWDSEC_API_KEY}
+		appsec_url http://crowdsec:7422
 	}
 
 	servers {
@@ -26,7 +34,7 @@
 		dns cloudflare {env.CF_API_TOKEN}
 	}
 	log {
-		output file {env.LOG_FILE}
+		output file {$LOG_FILE}
 		format json
 	}
 }
@@ -35,50 +43,51 @@
 	import sec_headers
 	import dns_cf
 	crowdsec
+	appsec
 	encode gzip zstd
 }
 
-{env.VAULT_DOMAIN} {
+{$VAULT_DOMAIN} {
 	import common_config
 	reverse_proxy vaultwarden:80
 }
 
-{env.TWOFAUTH_DOMAIN} {
+{$TWOFAUTH_DOMAIN} {
 	import common_config
 	reverse_proxy 2fauth:8000
 }
 
-{env.STORAGE_DOMAIN} {
+{$STORAGE_DOMAIN} {
 	import common_config
 	reverse_proxy filebrowser:80
 }
 
-{env.GIT_DOMAIN} {
+{$GIT_DOMAIN} {
 	import common_config
 	reverse_proxy forgejo:3000
 }
 
-{env.DNS_DOMAIN} {
+{$DNS_DOMAIN} {
 	import common_config
 	reverse_proxy adguard:3000
 }
 
-{env.AIRTRAIL_DOMAIN} {
+{$AIRTRAIL_DOMAIN} {
 	import common_config
 	reverse_proxy airtrail:3000
 }
 
-{env.NOTES_DOMAIN} {
+{$NOTES_DOMAIN} {
 	import common_config
 	reverse_proxy silverbullet:3000
 }
 
-{env.HA_DOMAIN} {
+{$HA_DOMAIN} {
 	import common_config
 	reverse_proxy host.docker.internal:8123
 }
 
-{env.XUI_DOMAIN} {
+{$XUI_DOMAIN} {
 	import sec_headers
 	import dns_cf
 	encode zstd gzip
@@ -86,6 +95,7 @@
 	# ---- X-UI admin panel ----
 	route /admin* {
 		crowdsec
+		appsec
 		reverse_proxy host.docker.internal:2053
 	}
 
@@ -102,7 +112,7 @@
 	respond 404
 }
 
-{env.ROOT_DOMAIN} {
+{$ROOT_DOMAIN} {
 	import sec_headers
 	import dns_cf
 	encode zstd gzip
@@ -111,7 +121,7 @@
 }
 
 # ---- Authentik (not deployed; see stacks/auth.yml) ----
-# {env.AUTH_DOMAIN} {
+# {$AUTH_DOMAIN} {
 #     import common_config
 #     reverse_proxy authentik-server:9000
 # }

@@ -199,6 +199,7 @@ The WG-Easy management UI is **not** exposed to the internet (the Caddyfile has 
         ├── adguard/conf/AdGuardHome.yaml              # upstream = Unbound, filter lists
         ├── caddy/Dockerfile                           # custom Caddy build
         ├── crowdsec/acquis.d/caddy.yaml               # CrowdSec reads Caddy's access log
+        ├── crowdsec/acquis.d/appsec.yaml              # CrowdSec AppSec (WAF) listener for Caddy
         ├── filebrowser/data/config.yaml
         ├── forgejo/runner/data/config.yaml            # only for ci.yml
         ├── homeassistant/config/.storage/http         # HA reverse-proxy trust
@@ -301,7 +302,7 @@ Do these in order. Parts marked with a stack name, such as *Matter* or *Forgejo 
 
 Each step gives the manual commands. Where the repo has automation, an **Automated (optional)** note shows the Ansible equivalent. Both paths reach the same state, so use whichever you prefer, and mix them if you want.
 
-> **Ansible (optional):** install the tooling with `pip install -r ansible/requirements-dev.txt` and `ansible-galaxy collection install -r ansible/requirements.yml`. Set `ansible/inventory/hosts.yml` for this machine (`ansible_connection: local`), and set `homelab_lan_interface`, `homelab_optional_stacks` and `zfs_pool_disks` in `ansible/group_vars/all.yml`. Run every Ansible command from the `ansible/` directory, and add `-K` to enter your sudo password.
+> **Ansible (optional):** install the tooling with `pip install -r ansible/requirements-dev.txt` and `ansible-galaxy collection install -r ansible/requirements.yml`. Set `ansible/inventory/hosts.yml` for this machine (`ansible_connection: local`), and set `homelab_lan_interface`, `homelab_stacks` and `zfs_pool_disks` in `ansible/group_vars/all.yml`. Run every Ansible command from the `ansible/` directory, and add `-K` to enter your sudo password.
 
 1. [Forward router ports](#1-forward-router-ports)
 2. [Create the ZFS pool and datasets](#2-create-the-zfs-pool-and-datasets)
@@ -368,7 +369,7 @@ Forgejo SSH needs no port forward because it goes through the Cloudflare Tunnel.
    *Stack datasets (only for the stacks you run):*
 
    ```bash
-   for ds in authentik authentik/postgres authentik/redis authentik/media authentik/custom-templates authentik/certs \
+   for ds in authentik authentik/postgres authentik/media authentik/custom-templates authentik/certs \
              forgejo/runner netdata uptimekuma matter-server otbr; do
      sudo zfs create -p "tank/services/$ds"
    done
@@ -381,7 +382,7 @@ Forgejo SSH needs no port forward because it goes through the Cloudflare Tunnel.
    for ds in forgejo/postgres airtrail/postgres unbound/redis; do
      sudo zfs set recordsize=16K "tank/services/$ds"
    done
-   # recordsize for the Authentik databases
+   sudo zfs set recordsize=16K tank/services/authentik/postgres   # auth stack only
    ```
 
 5. Enable automatic snapshots:
@@ -418,7 +419,7 @@ sudo systemctl enable docker
 
 *Matter stack:* set the IPv6 sysctls in [Host IPv6 settings](#host-ipv6-settings).
 
-> **Automated (optional):** `ansible-playbook site.yml --tags host_dns,host_sysctl,docker,cron` covers this step. The DNS change briefly affects name resolution on the host, so run it from a local console or keep a way to restore `/etc/resolv.conf`. The IPv6 sysctls apply only when `homelab_optional_stacks` is true.
+> **Automated (optional):** `ansible-playbook site.yml --tags host_dns,host_sysctl,docker,cron` covers this step. The DNS change briefly affects name resolution on the host, so run it from a local console or keep a way to restore `/etc/resolv.conf`. The IPv6 sysctls apply only when `matter` is in `homelab_stacks`.
 
 ### 4. Copy the repo and config templates
 
@@ -433,18 +434,17 @@ sudo systemctl enable docker
 2. Copy the templates to ZFS:
 
    ```bash
-   sudo mkdir -p /tank/services/{adguard/conf,crowdsec/acquis.d,filebrowser/data,homeassistant/config/.storage,unbound/custom.conf.d,site}
+   sudo mkdir -p /tank/services/{adguard/conf,caddy,crowdsec/acquis.d,filebrowser/data,homeassistant/config/.storage,unbound/custom.conf.d}
    T=/opt/homelab/services
    sudo cp $T/adguard/conf/AdGuardHome.yaml            /tank/services/adguard/conf/
    sudo cp $T/caddy/Dockerfile                         /tank/services/caddy/
    sudo cp $T/crowdsec/acquis.d/caddy.yaml             /tank/services/crowdsec/acquis.d/
+   sudo cp $T/crowdsec/acquis.d/appsec.yaml            /tank/services/crowdsec/acquis.d/
    sudo cp $T/filebrowser/data/config.yaml             /tank/services/filebrowser/data/
    sudo cp $T/homeassistant/config/.storage/http       /tank/services/homeassistant/config/.storage/
    sudo cp $T/unbound/custom.conf.d/cachedb.conf       /tank/services/unbound/custom.conf.d/
    sudo cp $T/unbound/root.hints                       /tank/services/unbound/
    ```
-
-   `/tank/services/site` holds static files that Caddy serves from `/srv/site`.
 
    *Forgejo runner (ci stack):*
 
@@ -469,9 +469,9 @@ sudo systemctl enable docker
 
    ```bash
    cp /opt/homelab/.env.example /opt/homelab/.env
-
-   Also set `HOMELAB_TZ` (your time zone, for example `Europe/London`) and `HOMELAB_FORGEJO_NAME` (the name shown in Forgejo). `COMPOSE_PROFILES` picks the optional stacks; `auth` and `monitoring` start by default, `home` (Home Assistant) and `matter` need their own setup.
    ```
+
+   Also set `HOMELAB_TZ` (your time zone, for example `Europe/London`) and `HOMELAB_FORGEJO_NAME` (the name shown in Forgejo). `COMPOSE_PROFILES` picks the optional stacks and is empty by default, so only the core stacks start; `auth`, `home` (Home Assistant) and `matter` need their own setup.
 
    The variables at the end are only needed for the stacks you run. Leave `CROWDSEC_API_KEY` for step 6. The Cloudflare API token needs `Zone.Zone:Read` and `Zone.DNS:Edit`.
 
@@ -669,7 +669,7 @@ docker compose build --pull caddy
 docker compose up -d
 ```
 
-Every image is pinned to an exact version, so `docker compose pull` alone changes nothing. To update a service, read its release notes, change its tag in `stacks/*.yml` (Caddy: `CADDY_VERSION` in `services/caddy/Dockerfile`), then run the commands above. Each container whose image changed is recreated, so expect a short outage for that service. Forgejo (`15`), Postgres (`15`, `16-alpine`), wg-easy (`15`) and the Forgejo runner (`12`) are pinned to a major version and pick up minor updates on pull.
+Most images are pinned to an exact version, so `docker compose pull` changes nothing for them. To update one, read its release notes, change its tag in `stacks/*.yml` (Caddy: `CADDY_VERSION` in `services/caddy/Dockerfile`), then run the commands above. Each container whose image changed is recreated, so expect a short outage for that service. Forgejo (`15`), Postgres (`15`, `16-alpine`), wg-easy (`15`) and the Forgejo runner (`12`) are pinned to a major version only, so `pull` does pick up their minor updates.
 
 Before a risky upgrade (a major version, or AdGuard, which all DNS depends on), back up the service's data and tag the current image so you can roll back without pulling, e.g. `docker tag adguard/adguardhome:v1.0.0 adguard/adguardhome:rollback`. Where you can, boot the new version on a copy of the data first, on a spare IP and without published ports.
 
@@ -716,16 +716,16 @@ Then restart the affected containers, e.g. `docker compose restart filebrowser`.
 
 ### Scheduled jobs
 
-Add these with `crontab -e`, or let the Ansible `cron` role install them (see [step 3](#3-prepare-the-host)):
+Add these by hand, or let the Ansible `cron` role install them (see [step 3](#3-prepare-the-host)). The DDNS job goes in your own crontab (`crontab -e`), because the script is owned by you with mode `700`. The other two go in root's crontab (`sudo crontab -e`), because `/tank/services` is root-owned:
 
 ```bash
-# Keep Cloudflare DNS records pointed at the current public IP
+# Your crontab: keep Cloudflare DNS records pointed at the current public IP
 */5 * * * * /opt/homelab/cloudflare/cloudflare_ddns.sh >/dev/null 2>&1
 
-# Refresh Unbound's root hints every 1 January at 03:00
+# Root crontab: refresh Unbound's root hints every 1 January at 03:00
 0 3 1 1 * cd /tank/services/unbound && curl -fsS -o root.hints.new https://www.internic.net/domain/named.root && mv root.hints.new root.hints && cd /opt/homelab && docker compose restart unbound
 
-# Scrub the ZFS pool on the 1st of every month (root crontab: sudo crontab -e)
+# Root crontab: scrub the ZFS pool on the 1st of every month
 0 3 1 * * /sbin/zpool scrub tank
 ```
 

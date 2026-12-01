@@ -2,6 +2,7 @@
 # Also requires: AUTH_DOMAIN + AUTHENTIK_* in .env, AUTH_DOMAIN passed to caddy
 # in stacks/edge.yml, the Authentik site block in the Caddyfile, "auth" in
 # cloudflare_ddns.sh, and the authentik ZFS datasets (see README).
+# No Redis: authentik dropped it in 2025.10 and keeps cache and tasks in Postgres.
 services:
   authentik-db:
     profiles: ["auth"]
@@ -17,16 +18,6 @@ services:
     networks:
       - proxy
 
-  authentik-redis:
-    profiles: ["auth"]
-    image: redis:8.12.0
-    container_name: authentik-redis
-    restart: always
-    volumes:
-      - ${HOMELAB_DATA:-/tank/services}/authentik/redis:/data
-    networks:
-      - proxy
-
   authentik-server:
     profiles: ["auth"]
     image: ghcr.io/goauthentik/server:2026.8.7
@@ -35,9 +26,7 @@ services:
     command: server
     depends_on:
       - authentik-db
-      - authentik-redis
     environment:
-      AUTHENTIK_REDIS__HOST: authentik-redis
       AUTHENTIK_POSTGRESQL__HOST: authentik-db
       AUTHENTIK_POSTGRESQL__USER: authentik
       AUTHENTIK_POSTGRESQL__NAME: authentik
@@ -59,9 +48,7 @@ services:
     command: worker
     depends_on:
       - authentik-db
-      - authentik-redis
     environment:
-      AUTHENTIK_REDIS__HOST: authentik-redis
       AUTHENTIK_POSTGRESQL__HOST: authentik-db
       AUTHENTIK_POSTGRESQL__USER: authentik
       AUTHENTIK_POSTGRESQL__NAME: authentik

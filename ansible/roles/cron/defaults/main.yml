@@ -10,8 +10,9 @@ cron_jobs:
     month: "*"
     weekday: "*"
     job: "/opt/homelab/cloudflare/cloudflare_ddns.sh >/dev/null 2>&1"
+  # Root: the unbound data folder is root-owned, so the login user can't write root.hints there.
   - name: Refresh Unbound root hints yearly
-    user: "{{ homelab_user }}"
+    user: root
     minute: "0"
     hour: "3"
     day: "1"
@@ -29,4 +30,4 @@ cron_zfs_jobs:
     day: "1"
     month: "*"
     weekday: "*"
-    job: "/sbin/zpool scrub tank"
+    job: "/sbin/zpool scrub {{ zfs_pool_name }}"

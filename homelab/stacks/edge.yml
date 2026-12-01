@@ -5,6 +5,11 @@ services:
       dockerfile: Dockerfile
     container_name: caddy
     restart: always
+    # The appsec handler fails closed: while CrowdSec is down, every site returns 500.
+    # Wait for it on "docker compose up". Docker's own restarts at boot ignore this.
+    depends_on:
+      crowdsec:
+        condition: service_healthy
     ports:
       - 80:80
       - 443:443
@@ -15,7 +20,6 @@ services:
       - ../Caddyfile:/etc/caddy/Caddyfile:ro
       - ${HOMELAB_DATA:-/tank/services}/caddy/config:/config
       - ${HOMELAB_DATA:-/tank/services}/caddy/data:/data
-      - ${HOMELAB_DATA:-/tank/services}/site:/srv/site:ro
     environment:
       VAULT_DOMAIN: ${VAULT_DOMAIN}
       TWOFAUTH_DOMAIN: ${TWOFAUTH_DOMAIN}
@@ -51,17 +55,26 @@ services:
     image: crowdsecurity/crowdsec:v1.8.2
     container_name: crowdsec
     restart: always
-    depends_on:
-      - caddy
+    # Healthy once both the LAPI (bouncer decisions) and AppSec (per-request checks) listen.
+    # nc instead of cscli, so the check doesn't write a LAPI log line every interval.
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z 127.0.0.1 8080 && nc -z 127.0.0.1 7422"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
     environment:
+      # Only Caddy's access log (acquis.d/caddy.yaml) and AppSec (acquis.d/appsec.yaml) are read.
+      # linux stays for its shared enrichers (date parsing, GeoIP). It also pulls in
+      # crowdsecurity/sshd, which stays idle because no host SSH log is read.
       COLLECTIONS: >
         crowdsecurity/caddy
         crowdsecurity/linux
-        crowdsecurity/sshd
         crowdsecurity/http-cve
         crowdsecurity/base-http-scenarios
         crowdsecurity/whitelist-good-actors
         crowdsecurity/appsec-virtual-patching
+        crowdsecurity/appsec-generic-rules
       GID: "1000"
     volumes:
       - ${HOMELAB_DATA:-/tank/services}/crowdsec/data:/var/lib/crowdsec/data

@@ -12,7 +12,7 @@
       "cors_allowed_origins": [
         "https://cast.home-assistant.io"
       ],
-      "login_attempts_threshold": -1,
+      "login_attempts_threshold": 5,
       "ip_ban_enabled": true,
       "ssl_profile": "intermediate_v6",
       "use_x_frame_options": true,
