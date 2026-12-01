@@ -75,7 +75,7 @@ services:
       # Settings otherwise only chosen in the install wizard (written into app.ini on start)
       FORGEJO__DEFAULT__APP_NAME: "${HOMELAB_FORGEJO_NAME:-Forgejo}"
       FORGEJO__server__DOMAIN: ${GIT_DOMAIN}
-      FORGEJO__server__SSH_DOMAIN: ${GIT_DOMAIN}
+      FORGEJO__server__SSH_DOMAIN: ${SSH_DOMAIN}
       FORGEJO__server__ROOT_URL: "https://${GIT_DOMAIN}/"
       FORGEJO__server__OFFLINE_MODE: true
       FORGEJO__security__REVERSE_PROXY_LIMIT: 1

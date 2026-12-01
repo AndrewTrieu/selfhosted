@@ -551,7 +551,7 @@ ___
     IdentityFile ~/.ssh/<your_forgejo_private_ssh_key>
     ```
 
-3. Connect with `ssh -T git@git.example.com`. The first time, a browser window opens for Cloudflare authentication; the certificate is then cached for 24 hours. Success looks like:
+3. Connect with `ssh -T git@ssh.example.com`. The first time, a browser window opens for Cloudflare authentication; the certificate is then cached for 24 hours. Success looks like:
 
     ```text
     Hi there, <username>! You've successfully authenticated with the key named <key_name>, but Forgejo does not provide shell access.
