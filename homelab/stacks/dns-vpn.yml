@@ -3,7 +3,7 @@ services:
     image: redis:8.12.0
     container_name: unbound-redis
     hostname: redis
-    restart: unless-stopped
+    restart: always
     volumes:
       - ${HOMELAB_DATA:-/tank/services}/unbound/redis:/data
     networks:
