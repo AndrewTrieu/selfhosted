@@ -38,6 +38,7 @@ My personal homelab: a Docker Compose stack fronted by Caddy as a secure reverse
 | **Forgejo**        | Git service (SSH via Cloudflare Tunnel)          | `https://git.example.com`       | `apps.yml`    |
 | **AirTrail**       | Flight tracking                                  | `https://flights.example.com`   | `apps.yml`    |
 | **SilverBullet**   | Markdown notes & wiki                            | `https://notes.example.com`     | `apps.yml`    |
+| **Reactive Resume** | Resume builder                                  | `https://resume.example.com`    | `apps.yml`    |
 | **3x-ui**          | Xray / V2Ray panel                               | `https://xui.example.com/admin` | `admin.yml`   |
 | **Portainer**      | Docker management                                | `https://<SERVER_IP>:9443`      | `admin.yml`   |
 | **Dozzle**         | Live container logs                              | `http://<SERVER_IP>:9999`       | `admin.yml`   |
@@ -90,6 +91,7 @@ flowchart LR
     Caddy --> Filebrowser
     Caddy --> AirTrail
     Caddy --> SilverBullet
+    Caddy --> ReactiveResume["Reactive Resume"]
     Caddy --> ForgejoUI["Forgejo UI"]
     Caddy --> AdGuardUI["AdGuard UI"]
     Caddy --> XUIAdmin["3X-UI Admin Panel"]
@@ -114,6 +116,7 @@ flowchart LR
         TwoFAuth
         AirTrail
         SilverBullet
+        ReactiveResume
         Filebrowser
         Unbound
         Cloudflared
@@ -153,7 +156,7 @@ Each kind of traffic enters differently, depending on what the protocol allows:
 
 | Domain                                                            | Cloudflare            | Protocol           | Why                                                                     |
 | ----------------------------------------------------------------- | --------------------- | ------------------ | ----------------------------------------------------------------------- |
-| `example.com`, `vault`, `2fa`, `cloud`, `git`, `dns`, `flights`, `home`, `notes` | ✅ Proxied (orange) | HTTPS              | Web UIs get Cloudflare's CDN, TLS and DDoS protection                   |
+| `example.com`, `vault`, `2fa`, `cloud`, `git`, `dns`, `flights`, `home`, `notes`, `resume` | ✅ Proxied (orange) | HTTPS              | Web UIs get Cloudflare's CDN, TLS and DDoS protection                   |
 | `xui`                                                             | ✅ Proxied (orange)   | HTTPS / WebSocket  | 3x-ui panel (`/admin`) and the VLESS WebSocket fallback (`/ws`)         |
 | `wg`                                                              | ❌ DNS-only (grey)    | UDP 51820          | WireGuard can't be proxied                                              |
 | `reality`                                                         | ❌ DNS-only (grey)    | Raw TCP 8443       | VLESS Reality needs a direct connection                                 |
@@ -188,7 +191,7 @@ The WG-Easy management UI is **not** exposed to the internet (the Caddyfile has 
     ├── stacks
     │   ├── edge.yml             # caddy, crowdsec, cloudflared
     │   ├── dns-vpn.yml          # adguard, unbound, unbound-redis, wg-easy
-    │   ├── apps.yml             # vaultwarden, 2fauth, filebrowser, forgejo, airtrail, silverbullet
+    │   ├── apps.yml             # vaultwarden, 2fauth, filebrowser, forgejo, airtrail, silverbullet, reactive-resume
     │   ├── admin.yml            # portainer, dozzle, 3x-ui
     │   ├── home.yml             # homeassistant, matter-hub
     │   ├── auth.yml             # authentik (profile: auth)
@@ -361,9 +364,11 @@ Forgejo SSH needs no port forward because it goes through the Cloudflare Tunnel.
    ```bash
    for ds in 2fauth 3x-ui adguard airtrail airtrail/postgres caddy crowdsec dozzle \
              filebrowser filebrowser/srv forgejo forgejo/postgres homeassistant \
-             matter-hub portainer silverbullet unbound unbound/redis vaultwarden wg-easy; do
+             matter-hub portainer resume resume/data resume/postgres silverbullet \
+             unbound unbound/redis vaultwarden wg-easy; do
      sudo zfs create -p "tank/services/$ds"
    done
+   sudo chown 1000:1000 /tank/services/resume/data   # Reactive Resume runs as node (UID 1000)
    ```
 
    *Stack datasets (only for the stacks you run):*
@@ -379,7 +384,7 @@ Forgejo SSH needs no port forward because it goes through the Cloudflare Tunnel.
 4. Use a smaller record size for databases:
 
    ```bash
-   for ds in forgejo/postgres airtrail/postgres unbound/redis; do
+   for ds in forgejo/postgres airtrail/postgres resume/postgres unbound/redis; do
      sudo zfs set recordsize=16K "tank/services/$ds"
    done
    sudo zfs set recordsize=16K tank/services/authentik/postgres   # auth stack only
@@ -503,9 +508,10 @@ sudo systemctl enable docker
    docker compose up -d
    ```
 
-3. Finish the two first-run wizards right away. Until you do, anyone who can reach them can create the admin account:
+3. Finish the first-run setup right away. Until you do, anyone who can reach them can create the admin account:
 
    - **SilverBullet** (`https://notes.example.com`, public through Caddy): create the admin account and the space. Accounts are managed later in the Dashboard at `/.dashboard`.
+   - **Reactive Resume** (`https://resume.example.com`, public through Caddy): sign up is open to anyone. Create your account, then set `RESUME_DISABLE_SIGNUPS=true` in `.env` and run `docker compose up -d reactive-resume`. There is no SMTP configured, so email verification and password reset mails are not sent.
    - **WG-Easy** (`http://<SERVER_IP>:51821`, LAN only): create the admin account, then in the Admin panel set **Host** to your `WG_DOMAIN` with port `51820`, and check that **DNS** is `10.2.0.100` (AdGuard on the `vpndns` network; `INIT_DNS` in `stacks/dns-vpn.yml` presets it on a fresh install only). Do not use `172.30.0.100`: VPN traffic is NATed out of the `vpndns` interface only, so DNS replies from the `proxy` network never come back.
 
 ### 7. Point your router's DNS at AdGuard
@@ -669,7 +675,7 @@ docker compose build --pull caddy
 docker compose up -d
 ```
 
-Most images are pinned to an exact version, so `docker compose pull` changes nothing for them. To update one, read its release notes, change its tag in `stacks/*.yml` (Caddy: `CADDY_VERSION` in `services/caddy/Dockerfile`), then run the commands above. Each container whose image changed is recreated, so expect a short outage for that service. Forgejo (`15`), Postgres (`15`, `16-alpine`), wg-easy (`15`) and the Forgejo runner (`12`) are pinned to a major version only, so `pull` does pick up their minor updates.
+Most images are pinned to an exact version, so `docker compose pull` changes nothing for them. To update one, read its release notes, change its tag in `stacks/*.yml` (Caddy: `CADDY_VERSION` in `services/caddy/Dockerfile`), then run the commands above. Each container whose image changed is recreated, so expect a short outage for that service. Forgejo (`15`), Postgres (`15`, `16-alpine`, `18`), wg-easy (`15`) and the Forgejo runner (`12`) are pinned to a major version only, so `pull` does pick up their minor updates.
 
 Before a risky upgrade (a major version, or AdGuard, which all DNS depends on), back up the service's data and tag the current image so you can roll back without pulling, e.g. `docker tag adguard/adguardhome:v1.0.0 adguard/adguardhome:rollback`. Where you can, boot the new version on a copy of the data first, on a spare IP and without published ports.
 
@@ -708,6 +714,7 @@ Containers create their folders with the owner they need, so **don't** `chown`/`
 
 ```bash
 sudo chown -R 1000:1000 /tank/services/filebrowser         # user: 1000:1000
+sudo chown -R 1000:1000 /tank/services/resume/data         # Reactive Resume (node user)
 sudo chown -R 1000:1000 /tank/services/matter-server       # matter.yml
 sudo chown -R 1001:1001 /tank/services/forgejo/runner/data # ci.yml
 ```

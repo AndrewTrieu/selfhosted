@@ -82,6 +82,11 @@
 	reverse_proxy silverbullet:3000
 }
 
+{$RESUME_DOMAIN} {
+	import common_config
+	reverse_proxy reactive-resume:3000
+}
+
 {$HA_DOMAIN} {
 	import common_config
 	reverse_proxy host.docker.internal:8123

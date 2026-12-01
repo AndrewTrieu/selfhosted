@@ -20,6 +20,9 @@ zfs_datasets:
   - homeassistant
   - matter-hub
   - portainer
+  - resume
+  - resume/data
+  - resume/postgres
   - silverbullet
   - unbound
   - unbound/redis
@@ -48,6 +51,7 @@ zfs_stack_datasets:
 zfs_recordsize_16k:
   - forgejo/postgres
   - airtrail/postgres
+  - resume/postgres
   - unbound/redis
 zfs_stack_recordsize_16k:
   auth:

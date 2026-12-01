@@ -138,3 +138,45 @@ services:
       - ${HOMELAB_DATA:-/tank/services}/silverbullet:/data
     networks:
       - proxy
+
+  reactive-resume-db:
+    image: postgres:18
+    container_name: reactive-resume-db
+    restart: always
+    environment:
+      POSTGRES_DB: reactive_resume
+      POSTGRES_USER: reactive_resume
+      POSTGRES_PASSWORD: ${RESUME_DB_PASSWORD}
+    volumes:
+      # Postgres 18 keeps its data in a versioned subdir, so mount the parent, not .../data.
+      - ${HOMELAB_DATA:-/tank/services}/resume/postgres:/var/lib/postgresql
+    networks:
+      - proxy
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U reactive_resume -d reactive_resume"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  reactive-resume:
+    image: amruthpillai/reactive-resume:v6.1.2
+    container_name: reactive-resume
+    restart: always
+    depends_on:
+      reactive-resume-db:
+        condition: service_healthy
+    environment:
+      APP_URL: "https://${RESUME_DOMAIN}"
+      # RESUME_DB_PASSWORD goes into a URL: keep it URL-safe (e.g. openssl rand -hex 24).
+      DATABASE_URL: "postgresql://reactive_resume:${RESUME_DB_PASSWORD}@reactive-resume-db:5432/reactive_resume"
+      AUTH_SECRET: ${RESUME_AUTH_SECRET}
+      ENCRYPTION_SECRET: ${RESUME_ENCRYPTION_SECRET}
+      STORAGE_BACKEND: local
+      TRUSTED_PROXIES: 172.30.0.0/16
+      # Set RESUME_DISABLE_SIGNUPS=true in .env once your own account exists.
+      FLAG_DISABLE_SIGNUPS: ${RESUME_DISABLE_SIGNUPS:-false}
+    volumes:
+      # Must be writable by UID 1000 (node), or the container exits at startup.
+      - ${HOMELAB_DATA:-/tank/services}/resume/data:/app/data
+    networks:
+      - proxy

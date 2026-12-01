@@ -20,6 +20,7 @@ PROXIED_ON=(
   "flights"
   "home"
   "notes"
+  "resume"
 )
 
 # Cloudflare PROXIED = false (DNS only)

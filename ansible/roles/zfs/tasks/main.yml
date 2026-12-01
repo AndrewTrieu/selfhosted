@@ -112,6 +112,13 @@
   loop: "{{ zfs_datasets + (homelab_stacks | map('extract', zfs_stack_datasets) | list | flatten) }}"
   when: not (homelab_use_zfs | bool)
 
+- name: Give Reactive Resume uploads their unprivileged owner
+  ansible.builtin.file:
+    path: "{{ homelab_data_root }}/resume/data"
+    state: directory
+    owner: "1000"
+    group: "1000"
+
 - name: Give matter-server its unprivileged owner (matter stack)
   ansible.builtin.file:
     path: "{{ homelab_data_root }}/matter-server"
