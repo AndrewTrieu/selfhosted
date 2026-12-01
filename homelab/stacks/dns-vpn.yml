@@ -1,6 +1,6 @@
 services:
   unbound-redis:
-    image: redis:latest
+    image: redis:8.12.0
     container_name: unbound-redis
     hostname: redis
     restart: unless-stopped
@@ -10,7 +10,7 @@ services:
       - vpndns
 
   unbound:
-    image: klutchell/unbound:latest
+    image: klutchell/unbound:1.26.2
     container_name: unbound
     restart: always
     depends_on:
@@ -23,7 +23,8 @@ services:
         ipv4_address: 10.2.0.53
 
   adguard:
-    image: adguard/adguardhome:latest
+    # Pinned: since v1.0 AdGuard says minor releases may break compatibility.
+    image: adguard/adguardhome:v1.0.0
     container_name: adguard
     restart: always
     depends_on:
@@ -43,15 +44,18 @@ services:
         ipv4_address: 10.2.0.100
 
   wg-easy:
-    image: ghcr.io/wg-easy/wg-easy:latest
+    image: ghcr.io/wg-easy/wg-easy:15
     container_name: wg-easy
     restart: always
     depends_on:
       - adguard
     environment:
-      WG_HOST: ${WG_DOMAIN}
-      PASSWORD_HASH: ${WG_EASY_PASSWORD_HASH}
-      WG_DEFAULT_DNS: adguard
+      INSECURE: "true"        # UI is reached over plain HTTP on :51821 (not via Caddy)
+      DISABLE_IPV6: "true"    # proxy/vpndns networks are IPv4-only
+      INIT_HOST: ${WG_DOMAIN}
+      INIT_PORT: 51820
+      INIT_ENABLED: "true"
+      INIT_DNS: 10.2.0.100    # AdGuard on vpndns (see networks below)
     volumes:
       - ${HOMELAB_DATA:-/tank/services}/wg-easy/data:/etc/wireguard
       - /lib/modules:/lib/modules:ro
@@ -64,9 +68,15 @@ services:
     sysctls:
       - net.ipv4.ip_forward=1
       - net.ipv4.conf.all.src_valid_mark=1
-    networks: 
-      proxy:
-        ipv4_address: 172.30.0.90
+    # wg-easy NATs client traffic out of eth0 only, so pin vpndns as eth0 and
+    # make it the default route (internet egress goes through it too). Client
+    # DNS is AdGuard's vpndns IP (10.2.0.100). proxy (eth1) is not NATed, so VPN
+    # clients can't reach 172.30.0.0/16 container IPs directly.
+    networks:
       vpndns:
         ipv4_address: 10.2.0.90
-
+        interface_name: eth0
+        gw_priority: 1
+      proxy:
+        ipv4_address: 172.30.0.90
+        interface_name: eth1

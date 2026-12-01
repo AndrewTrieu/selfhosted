@@ -21,6 +21,7 @@ zfs_datasets:
   - homeassistant
   - matter-hub
   - portainer
+  - silverbullet
   - unbound
   - unbound/redis
   - vaultwarden

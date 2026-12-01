@@ -2,7 +2,7 @@
 services:
   uptimekuma:
     profiles: ["monitoring"]
-    image: louislam/uptime-kuma:latest
+    image: louislam/uptime-kuma:1.23.16
     container_name: uptime-kuma
     restart: always
     ports:
@@ -12,7 +12,7 @@ services:
 
   netdata:
     profiles: ["monitoring"]
-    image: netdata/netdata:latest
+    image: netdata/netdata:v2.13.0
     container_name: netdata
     restart: always
     ports:

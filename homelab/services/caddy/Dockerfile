@@ -4,7 +4,7 @@
 # - CrowdSec HTTP Bouncer to block malicious traffic
 # - Caddy Security module for more authentication methods
 
-ARG CADDY_VERSION=2.10.2
+ARG CADDY_VERSION=2.11.9
 
 FROM caddy:${CADDY_VERSION}-builder AS builder
 

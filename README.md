@@ -360,7 +360,7 @@ Forgejo SSH needs no port forward because it goes through the Cloudflare Tunnel.
    ```bash
    for ds in 2fauth 3x-ui adguard airtrail airtrail/postgres caddy crowdsec dozzle \
              filebrowser filebrowser/srv forgejo forgejo/postgres homeassistant \
-             matter-hub portainer unbound unbound/redis vaultwarden wg-easy; do
+             matter-hub portainer silverbullet unbound unbound/redis vaultwarden wg-easy; do
      sudo zfs create -p "tank/services/$ds"
    done
    ```
@@ -400,13 +400,15 @@ Forgejo SSH needs no port forward because it goes through the Cloudflare Tunnel.
 sudo mkdir -p /etc/systemd/resolved.conf.d
 sudo tee /etc/systemd/resolved.conf.d/adguardhome.conf >/dev/null <<'EOF'
 [Resolve]
-DNS=127.0.0.1
+DNS=127.0.0.1 1.1.1.1
 DNSStubListener=no
 EOF
 sudo mv /etc/resolv.conf /etc/resolv.conf.backup
 sudo ln -s /run/systemd/resolve/resolv.conf /etc/resolv.conf
 sudo systemctl reload-or-restart systemd-resolved
 ```
+
+`1.1.1.1` is a fallback, not a second resolver: the host and Docker always ask AdGuard first and only try `1.1.1.1` when AdGuard does not answer (about 5 s per lookup). Without it, an AdGuard outage also stops Caddy certificate renewals, the Cloudflare tunnel and `docker pull`, including the pull you would need to fix AdGuard.
 
 **Start Docker on boot.** All containers use `restart: always`, so they come back as long as Docker starts:
 
@@ -500,6 +502,11 @@ sudo systemctl enable docker
    docker compose config -q
    docker compose up -d
    ```
+
+3. Finish the two first-run wizards right away. Until you do, anyone who can reach them can create the admin account:
+
+   - **SilverBullet** (`https://notes.example.com`, public through Caddy): create the admin account and the space. Accounts are managed later in the Dashboard at `/.dashboard`.
+   - **WG-Easy** (`http://<SERVER_IP>:51821`, LAN only): create the admin account, then in the Admin panel set **Host** to your `WG_DOMAIN` with port `51820`, and check that **DNS** is `10.2.0.100` (AdGuard on the `vpndns` network; `INIT_DNS` in `stacks/dns-vpn.yml` presets it on a fresh install only). Do not use `172.30.0.100`: VPN traffic is NATed out of the `vpndns` interface only, so DNS replies from the `proxy` network never come back.
 
 ### 7. Point your router's DNS at AdGuard
 
@@ -662,7 +669,15 @@ docker compose build --pull caddy
 docker compose up -d
 ```
 
-Each container whose image changed is recreated, so expect a short outage for that service. Most images track `:latest`, so read release notes before updating. Forgejo (`15`), Postgres (`15`), Caddy (`2.10.2`, in the Dockerfile) and matter-hub are pinned and need a manual version bump.
+Every image is pinned to an exact version, so `docker compose pull` alone changes nothing. To update a service, read its release notes, change its tag in `stacks/*.yml` (Caddy: `CADDY_VERSION` in `services/caddy/Dockerfile`), then run the commands above. Each container whose image changed is recreated, so expect a short outage for that service. Forgejo (`15`), Postgres (`15`, `16-alpine`), wg-easy (`15`) and the Forgejo runner (`12`) are pinned to a major version and pick up minor updates on pull.
+
+Before a risky upgrade (a major version, or AdGuard, which all DNS depends on), back up the service's data and tag the current image so you can roll back without pulling, e.g. `docker tag adguard/adguardhome:v1.0.0 adguard/adguardhome:rollback`. Where you can, boot the new version on a copy of the data first, on a spare IP and without published ports.
+
+#### Upgrading older installs
+
+- **WG-Easy v14 to v15:** v15 ignores `WG_HOST`, `PASSWORD_HASH` and `WG_DEFAULT_DNS`. Back up `wg-easy/data/wg0.json`, point the volume at an empty folder, start v15, and upload `wg0.json` in the setup wizard ("I already have a configuration"). Clients keep their keys. Then set Host and DNS as in [step 6](#6-start-the-stack), and set the DNS on each imported client too, because the default only applies to new clients.
+- **SilverBullet v2 to v3:** v3 drops single-space mode and ignores `SB_USER`. Its built-in migration moves every note into `spaces/<name>/`. To keep the notes folder where it is, mount it at `/data/spaces/<name>` under a new, empty data root and let v3 create the setup from there. If browsers used local encryption, copy `salt` from the old `.silverbullet.auth.json` into the new `.silverbullet.session.json` (server stopped), or they cannot unlock their offline cache. Page-level `space-style` and `space-lua` blocks only run from pages under `Library/`.
+- **AirTrail:** current images chown the uploads volume to 1000:1000 on every start. If `airtrail/postgres` sits inside the uploads mount, Postgres loses access (`could not open file "global/pg_filenode.map": Permission denied`). Move uploads to `airtrail/uploads` as in `stacks/apps.yml`, then restore Postgres ownership with `chown -R 999:999 airtrail/postgres`.
 
 After editing a template in `homelab/services/`, copy it to `/tank/services/` again. For the Caddy Dockerfile, follow with `docker compose up -d --build caddy`.
 

@@ -1,6 +1,6 @@
 services:
   vaultwarden:
-    image: vaultwarden/server:latest
+    image: vaultwarden/server:1.37.5
     container_name: vaultwarden
     restart: always
     environment:
@@ -11,7 +11,7 @@ services:
       - proxy
 
   2fauth:
-    image: 2fauth/2fauth:latest
+    image: 2fauth/2fauth:9.1.0
     container_name: 2fauth
     restart: always
     volumes:
@@ -32,7 +32,7 @@ services:
       - proxy
 
   filebrowser:
-    image: gtstef/filebrowser:stable
+    image: gtstef/filebrowser:2.1.0-stable
     container_name: filebrowser
     restart: always
     volumes:
@@ -108,7 +108,7 @@ services:
 
   airtrail:
     container_name: airtrail
-    image: johly/airtrail:latest
+    image: johly/airtrail:v3.14.0
     restart: always
     depends_on:
       airtrail-db:
@@ -124,17 +124,17 @@ services:
       INTEGRATIONS_AERO_DATA_BOX_KEY: ${AIRTRAIL_AERO_DATA_BOX_KEY}
       INTEGRATIONS_OPEN_AIP_KEY: ${AIRTRAIL_OPEN_AIP_KEY}
     volumes:
-      - ${HOMELAB_DATA:-/tank/services}/airtrail:/app/uploads
+      # Own subdir: the entrypoint chowns this tree to 1000:1000 on every start,
+      # which would break airtrail-db's files (uid 999) if postgres/ were inside it.
+      - ${HOMELAB_DATA:-/tank/services}/airtrail/uploads:/app/uploads
     networks:
       - proxy
 
   silverbullet:
-    image: ghcr.io/silverbulletmd/silverbullet:latest
+    image: ghcr.io/silverbulletmd/silverbullet:3.0.1
     container_name: silverbullet
     restart: always
-    environment:
-      SB_USER: ${SILVERBULLET_USER}
     volumes:
-      - /tank/services/Silverbullet:/data
+      - ${HOMELAB_DATA:-/tank/services}/silverbullet:/data
     networks:
       - proxy

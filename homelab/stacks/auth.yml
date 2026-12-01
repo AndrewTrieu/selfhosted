@@ -19,7 +19,7 @@ services:
 
   authentik-redis:
     profiles: ["auth"]
-    image: redis:latest
+    image: redis:8.12.0
     container_name: authentik-redis
     restart: always
     volumes:
@@ -29,7 +29,7 @@ services:
 
   authentik-server:
     profiles: ["auth"]
-    image: ghcr.io/goauthentik/server:latest
+    image: ghcr.io/goauthentik/server:2026.8.7
     container_name: authentik-server
     restart: always
     command: server
@@ -53,7 +53,7 @@ services:
 
   authentik-worker:
     profiles: ["auth"]
-    image: ghcr.io/goauthentik/server:latest
+    image: ghcr.io/goauthentik/server:2026.8.7
     container_name: authentik-worker
     restart: always
     command: worker

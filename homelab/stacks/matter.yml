@@ -8,7 +8,7 @@ services:
   # python-matter-server). HA's Matter integration connects to ws://localhost:5580/ws.
   matter-server:
     profiles: ["matter"]
-    image: ghcr.io/matter-js/matterjs-server:stable
+    image: ghcr.io/matter-js/matterjs-server:1.6.1
     container_name: matter-server
     restart: always
     network_mode: host          # required for Matter (mDNS + IPv6 to Thread devices)
@@ -26,7 +26,7 @@ services:
   # HA's OTBR integration connects to http://localhost:8081.
   otbr:
     profiles: ["matter"]
-    image: ghcr.io/ownbee/hass-otbr-docker:latest
+    image: ghcr.io/ownbee/hass-otbr-docker:d8945fd
     container_name: otbr
     restart: always
     privileged: true            # required by the image

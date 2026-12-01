@@ -13,7 +13,7 @@
     mode: "0644"
     content: |
       [Resolve]
-      DNS=127.0.0.1
+      DNS=127.0.0.1 1.1.1.1
       DNSStubListener=no
   notify: Restart systemd-resolved
 
