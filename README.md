@@ -727,7 +727,7 @@ Add these by hand, or let the Ansible `cron` role install them (see [step 3](#3-
 
 ```bash
 # Your crontab: keep Cloudflare DNS records pointed at the current public IP
-*/5 * * * * /opt/homelab/cloudflare/cloudflare_ddns.sh >/dev/null 2>&1
+*/5 * * * * /opt/homelab/cloudflare/cloudflare_ddns.sh 2>&1 | logger -t cloudflare-ddns
 
 # Root crontab: refresh Unbound's root hints every 1 January at 03:00
 0 3 1 1 * cd /tank/services/unbound && curl -fsS -o root.hints.new https://www.internic.net/domain/named.root && mv root.hints.new root.hints && cd /opt/homelab && docker compose restart unbound

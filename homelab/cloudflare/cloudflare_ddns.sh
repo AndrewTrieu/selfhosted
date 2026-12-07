@@ -44,9 +44,21 @@ cf() {
 # =================
 # Resolve public IP
 # =================
-IP="$(curl -fsS --max-time 10 https://api.ipify.org)"
-if ! [[ "$IP" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]]; then
-  echo "ERROR: ipify did not return an IPv4 address: ${IP:0:80}"
+# Ask Cloudflare by IP literal first: no DNS lookup, so a filtering or broken
+# local resolver can't stop the update.
+get_public_ip() {
+  local ip host
+  for host in 1.1.1.1 1.0.0.1; do
+    ip="$(curl -4 -fsS --max-time 10 "https://$host/cdn-cgi/trace" | sed -n 's/^ip=//p')" || ip=""
+    if [[ "$ip" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]]; then echo "$ip"; return 0; fi
+    echo "WARN: $host/cdn-cgi/trace gave no IPv4 address" >&2
+  done
+  ip="$(curl -4 -fsS --max-time 10 https://api.ipify.org)" || ip=""
+  if [[ "$ip" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]]; then echo "$ip"; return 0; fi
+  echo "ERROR: Could not determine public IP from any source" >&2
+  return 1
+}
+if ! IP="$(get_public_ip)"; then
   exit 1
 fi
 echo "INFO: Current IP: $IP"

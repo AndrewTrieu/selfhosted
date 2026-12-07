@@ -9,7 +9,7 @@ cron_jobs:
     day: "*"
     month: "*"
     weekday: "*"
-    job: "/opt/homelab/cloudflare/cloudflare_ddns.sh >/dev/null 2>&1"
+    job: "/opt/homelab/cloudflare/cloudflare_ddns.sh 2>&1 | logger -t cloudflare-ddns"
   # Root: the unbound data folder is root-owned, so the login user can't write root.hints there.
   - name: Refresh Unbound root hints yearly
     user: root
